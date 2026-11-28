@@ -12,14 +12,13 @@ SP) rely on PIM-level dedup to avoid duplicate Picture rows.
 import os
 from urllib.parse import urlparse
 
-import requests
 from celery import shared_task
 from django.core.files.uploadedfile import SimpleUploadedFile
 
 from django_suppliers import settings as supplier_settings
 from django_suppliers.enums import EventSeverity, EventType, ProductStatus
 from django_suppliers.models import SupplierProduct
-from django_suppliers.security import assert_safe_url
+from django_suppliers.security import safe_get
 from django_suppliers.services import event_service
 from django_suppliers.settings import QUEUE_IMAGES
 
@@ -72,13 +71,11 @@ def download_supplier_images_task(sp_id: int, channel_idx: str) -> dict:
     for index, url in enumerate(sp.image_urls or []):
         host = urlparse(url).hostname or "<unknown>"
         try:
-            assert_safe_url(url)
-            response = requests.get(url, timeout=supplier_settings.SUPPLIER_IMAGE_DOWNLOAD_TIMEOUT_S, headers=headers)
-            response.raise_for_status()
-            if len(response.content) > cap:
-                raise ValueError(f"Image body exceeds cap of {cap} bytes")
+            content = safe_get(
+                url, timeout=supplier_settings.SUPPLIER_IMAGE_DOWNLOAD_TIMEOUT_S, max_bytes=cap, headers=headers
+            )
             file_name = _filename_from_url(url)
-            uploaded = SimpleUploadedFile(file_name, response.content)
+            uploaded = SimpleUploadedFile(file_name, content)
             picture = product_picture_service.upload_picture(uploaded)
             role = "main" if index == 0 else "general"
             product_picture_service.link_picture_to_product(

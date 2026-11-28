@@ -7,14 +7,13 @@ from decimal import Decimal, InvalidOperation
 from itertools import islice
 from typing import ClassVar
 
-import requests
 from lxml import etree
 from pydantic import BaseModel, ConfigDict, Field
 
 from django_suppliers import settings as supplier_settings
 from django_suppliers.connectors.base import SyncConnector
 from django_suppliers.schemas.contract import PriceStockUpdate, RawProduct
-from django_suppliers.security import assert_safe_url
+from django_suppliers.security import safe_get
 
 _DEFAULT_TIMEOUT = 60
 
@@ -25,15 +24,8 @@ _SAFE_XML_PARSER = etree.XMLParser(
 
 
 def _fetch_capped(url: str) -> bytes:
-    """GET ``url`` with SSRF guard + body cap. Raises on HTTP error or oversize."""
-    assert_safe_url(url)
-    cap = supplier_settings.SUPPLIER_MAX_FEED_BYTES
-    response = requests.get(url, timeout=_DEFAULT_TIMEOUT)
-    response.raise_for_status()
-    body: bytes = response.content
-    if len(body) > cap:
-        raise ValueError(f"Feed body exceeds cap of {cap} bytes")
-    return body
+    """GET ``url`` with SSRF guard on every redirect hop + streamed body cap. Raises on HTTP error or oversize."""
+    return safe_get(url, timeout=_DEFAULT_TIMEOUT, max_bytes=supplier_settings.SUPPLIER_MAX_FEED_BYTES)
 
 
 class XmlFeedConfig(BaseModel):

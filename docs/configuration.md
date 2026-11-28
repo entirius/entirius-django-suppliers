@@ -16,6 +16,12 @@ Module reads these from Django settings (with fallbacks). Set in service `settin
 | `SUPPLIER_IMAGE_DOWNLOAD_TIMEOUT_S` | `30` | HTTP GET timeout for image downloads |
 | `SUPPLIER_IMAGE_DOWNLOAD_RETRIES` | `2` | Celery retries for `download_supplier_images_task` |
 | `SUPPLIER_IMAGE_DOWNLOAD_USER_AGENT` | `volkanos-supplier/1.0` | User-Agent for image fetches |
+| `SUPPLIER_MAX_FEED_BYTES` | `209715200` (200 MB) | Largest feed body; the download stops as soon as it is exceeded |
+| `SUPPLIER_MAX_IMAGE_BYTES` | `52428800` (50 MB) | Largest image body; the download stops as soon as it is exceeded |
+| `SUPPLIER_BLOCK_PRIVATE_HOSTS` | `True` | Refuse feed and image URLs on any address that is not globally reachable (private, loopback, link-local, shared `100.64.0.0/10`, …). `False` only for test stacks |
+
+Feed and image downloads follow at most 3 redirects and check the host of every one of them (http/https only, same
+private-address rule as the first URL). A body whose `Content-Length` is over the limit is refused before it is read.
 
 ## Runtime Settings (DB singleton)
 
