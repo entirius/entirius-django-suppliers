@@ -184,3 +184,21 @@ def pim_attribute_factory(db):
         return obj
 
     return _make
+
+
+_FAKE_DNS = {"example.com": "93.184.215.14", "cdn.example.net": "93.184.215.15", "internal.example.com": "10.0.0.5"}
+
+
+@pytest.fixture
+def url_guard_on(monkeypatch):
+    """Turn the private-host check on and resolve hostnames offline (literal IPs resolve to themselves)."""
+    import socket
+
+    def _fake_getaddrinfo(host: str, *_args, **_kwargs):
+        ip = _FAKE_DNS.get(host, host)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 0))]
+
+    monkeypatch.setattr(
+        "django_suppliers.security.url_guard.settings.SUPPLIER_BLOCK_PRIVATE_HOSTS", True, raising=False
+    )
+    monkeypatch.setattr("django_suppliers.security.url_guard.socket.getaddrinfo", _fake_getaddrinfo)

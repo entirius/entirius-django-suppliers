@@ -45,7 +45,9 @@ _VALID_XML_CONFIG = {
 
 def _mock_response(content: bytes) -> MagicMock:
     resp = MagicMock()
-    resp.content = content
+    resp.status_code = 200
+    resp.headers = {}
+    resp.iter_content.return_value = [content]
     resp.raise_for_status = MagicMock()
     return resp
 
@@ -90,7 +92,7 @@ def test_validate_feed_config_xml_valid_passes():
 @pytest.mark.django_db
 def test_xml_fetch_returns_five_raw_products():
     feed = FeedFactory(feed_config=_VALID_XML_CONFIG)
-    with patch("django_suppliers.connectors.xml_feed.requests.get", return_value=_mock_response(SAMPLE_FULL)):
+    with patch("django_suppliers.security.url_guard.requests.get", return_value=_mock_response(SAMPLE_FULL)):
         results = list(XmlFeedConnector().fetch(feed))
     assert len(results) == 5
     assert all(isinstance(r, RawProduct) for r in results)
@@ -99,7 +101,7 @@ def test_xml_fetch_returns_five_raw_products():
 @pytest.mark.django_db
 def test_xml_fetch_first_raw_product_fields():
     feed = FeedFactory(feed_config=_VALID_XML_CONFIG)
-    with patch("django_suppliers.connectors.xml_feed.requests.get", return_value=_mock_response(SAMPLE_FULL)):
+    with patch("django_suppliers.security.url_guard.requests.get", return_value=_mock_response(SAMPLE_FULL)):
         first = next(iter(XmlFeedConnector().fetch(feed)))
     assert first.external_id == "SKU-001"
     assert first.name == "Office Chair Black"
@@ -117,7 +119,7 @@ def test_xml_fetch_first_raw_product_fields():
 @pytest.mark.django_db
 def test_xml_fetch_sample_returns_limit():
     feed = FeedFactory(feed_config=_VALID_XML_CONFIG)
-    with patch("django_suppliers.connectors.xml_feed.requests.get", return_value=_mock_response(SAMPLE_FULL)):
+    with patch("django_suppliers.security.url_guard.requests.get", return_value=_mock_response(SAMPLE_FULL)):
         results = XmlFeedConnector().fetch_sample(feed, limit=2)
     assert len(results) == 2
 
@@ -125,7 +127,7 @@ def test_xml_fetch_sample_returns_limit():
 @pytest.mark.django_db
 def test_xml_fetch_delta_returns_three_updates():
     feed = FeedFactory(feed_config=_VALID_XML_CONFIG)
-    with patch("django_suppliers.connectors.xml_feed.requests.get", return_value=_mock_response(SAMPLE_DELTA)):
+    with patch("django_suppliers.security.url_guard.requests.get", return_value=_mock_response(SAMPLE_DELTA)):
         results = list(XmlFeedConnector().fetch_delta(feed))
     assert len(results) == 3
     assert all(isinstance(u, PriceStockUpdate) for u in results)
@@ -134,7 +136,7 @@ def test_xml_fetch_delta_returns_three_updates():
 @pytest.mark.django_db
 def test_xml_fetch_delta_update_types():
     feed = FeedFactory(feed_config=_VALID_XML_CONFIG)
-    with patch("django_suppliers.connectors.xml_feed.requests.get", return_value=_mock_response(SAMPLE_DELTA)):
+    with patch("django_suppliers.security.url_guard.requests.get", return_value=_mock_response(SAMPLE_DELTA)):
         results = list(XmlFeedConnector().fetch_delta(feed))
     first = results[0]
     assert first.cost is None or isinstance(first.cost, Decimal)
@@ -147,7 +149,7 @@ def test_xml_raw_product_with_missing_price_returns_none():
         b'<?xml version="1.0" encoding="UTF-8"?><catalog><product><sku>SKU-X</sku><name>X</name></product></catalog>'
     )
     feed = FeedFactory(feed_config=_VALID_XML_CONFIG)
-    with patch("django_suppliers.connectors.xml_feed.requests.get", return_value=_mock_response(no_price_xml)):
+    with patch("django_suppliers.security.url_guard.requests.get", return_value=_mock_response(no_price_xml)):
         results = list(XmlFeedConnector().fetch(feed))
     assert results[0].cost is None
 
@@ -238,7 +240,7 @@ def test_xml_fetch_malformed_raises():
 
     feed = FeedFactory(feed_config=_VALID_XML_CONFIG)
     bad = b"<not-valid-xml"
-    with patch("django_suppliers.connectors.xml_feed.requests.get", return_value=_mock_response(bad)):
+    with patch("django_suppliers.security.url_guard.requests.get", return_value=_mock_response(bad)):
         with pytest.raises(XMLSyntaxError):
             list(XmlFeedConnector().fetch(feed))
 
@@ -257,7 +259,7 @@ def test_xml_xxe_external_entity_not_resolved():
         b"<price currency='EUR'>10</price></product></root>"
     )
     # The hardened parser raises rather than resolving — both outcomes are safe (no /etc/passwd leak).
-    with patch("django_suppliers.connectors.xml_feed.requests.get", return_value=_mock_response(xxe)):
+    with patch("django_suppliers.security.url_guard.requests.get", return_value=_mock_response(xxe)):
         try:
             results = list(XmlFeedConnector().fetch(feed))
         except Exception as exc:  # noqa: BLE001 — any parser error means entity wasn't resolved
@@ -282,9 +284,32 @@ def test_xml_blocks_internal_feed_url(monkeypatch):
 def test_xml_feed_body_cap_enforced(monkeypatch):
     monkeypatch.setattr("django_suppliers.connectors.xml_feed.supplier_settings.SUPPLIER_MAX_FEED_BYTES", 100)
     feed = FeedFactory(feed_config=_VALID_XML_CONFIG)
-    with patch("django_suppliers.connectors.xml_feed.requests.get", return_value=_mock_response(b"X" * 200)):
+    with patch("django_suppliers.security.url_guard.requests.get", return_value=_mock_response(b"X" * 200)):
         with pytest.raises(ValueError, match="exceeds cap"):
             list(XmlFeedConnector().fetch(feed))
+
+
+@pytest.mark.django_db
+def test_xml_feed_refuses_redirect_to_private_host(url_guard_on):
+    redirect = MagicMock()
+    redirect.status_code = 302
+    redirect.headers = {"Location": "http://10.0.0.5/feed.xml"}
+    feed = FeedFactory(feed_config=_VALID_XML_CONFIG)
+    with patch("django_suppliers.security.url_guard.requests.get", side_effect=[redirect]) as gget:
+        with pytest.raises(ValueError, match="Internal host blocked"):
+            list(XmlFeedConnector().fetch(feed))
+    assert gget.call_count == 1
+
+
+@pytest.mark.django_db
+def test_xml_feed_follows_public_redirect(url_guard_on):
+    redirect = MagicMock()
+    redirect.status_code = 301
+    redirect.headers = {"Location": "https://cdn.example.net/feed.xml"}
+    feed = FeedFactory(feed_config=_VALID_XML_CONFIG)
+    with patch("django_suppliers.security.url_guard.requests.get", side_effect=[redirect, _mock_response(SAMPLE_FULL)]):
+        products = list(XmlFeedConnector().fetch(feed))
+    assert products
 
 
 # Reference SupplierFactory to silence unused-import lint while keeping fixtures graph valid
