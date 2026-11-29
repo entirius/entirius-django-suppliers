@@ -47,6 +47,8 @@ write time so PIM-side queries don't need a join through `SupplierProduct` to fi
 Default 90 days. Configured via `SupplierSettings.change_log_retention_days`
 (mirrors the `integration_event_retention_days` pattern). Unlike `IntegrationEvent`,
 the audit log has no critical-severity bypass — every old row is deleted.
+A retention of 0 (or less) means "keep everything": pruning is off and nothing is deleted. The same rule holds for
+`integration_event_retention_days`.
 
 ### Celery beat schedule (service side)
 
@@ -67,7 +69,7 @@ app.conf.beat_schedule = {
 
 ```bash
 python manage.py prune_supplier_change_logs              # uses settings retention
-python manage.py prune_supplier_change_logs --days 0     # delete everything (testing only)
+python manage.py prune_supplier_change_logs --days 0     # keep everything (0 = pruning off, nothing deleted)
 python manage.py prune_supplier_change_logs --days 30    # one-off shorter window
 ```
 
