@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.1 — 2026-11-29
 
 - Changed: a retention of 0 days keeps everything. `prune_older_than` of the integration event and change log services
   used to delete every row (events: every non-critical row) for 0 and raise `ValueError` for a negative value; now 0
