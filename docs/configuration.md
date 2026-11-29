@@ -32,8 +32,8 @@ private-address rule as the first URL). A body whose `Content-Length` is over th
 | `auto_push_enabled` | true | `on_supplier_products_imported` handler skips Celery dispatch |
 | `scraper_dispatch_enabled` | true | `ScraperConnector.dispatch_fetch*` emits `scraper_dispatch_skipped` event, no RabbitMQ call |
 | `delta_sync_enabled` | true | Delta-context QMS / Pricemanager writes silently skipped (`process_delta_sync` only updates SP fields) |
-| `integration_event_retention_days` | 90 | `prune_supplier_events_task` keeps last N days |
-| `change_log_retention_days` | 180 | `prune_supplier_change_logs_task` (etap-04) keeps last N days of `SupplierProductChangeLog` rows |
+| `integration_event_retention_days` | 90 | `prune_supplier_events_task` keeps last N days; 0 = keep everything (pruning off) |
+| `change_log_retention_days` | 180 | `prune_supplier_change_logs_task` (etap-04) keeps last N days of `SupplierProductChangeLog` rows; 0 = keep everything (pruning off) |
 
 Cache: `auto_push_enabled` cached 60s under Redis key `supplier:auto_push_enabled`. Invalidated on save via `transaction.on_commit` (D32) — rollback after failed update will not leave stale cache.
 
