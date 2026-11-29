@@ -34,7 +34,9 @@ _VALID_XML_CONFIG = {
 
 def _mock_response(content: bytes) -> MagicMock:
     resp = MagicMock()
-    resp.content = content
+    resp.status_code = 200
+    resp.headers = {}
+    resp.iter_content.return_value = [content]
     resp.raise_for_status = MagicMock()
     return resp
 
@@ -133,7 +135,7 @@ def test_get_feed_missing_raises_value_error():
 @pytest.mark.django_db
 def test_test_feed_xml_returns_dump_list():
     feed = FeedFactory(feed_config=_VALID_XML_CONFIG)
-    with patch("django_suppliers.connectors.xml_feed.requests.get", return_value=_mock_response(SAMPLE_FULL)):
+    with patch("django_suppliers.security.url_guard.requests.get", return_value=_mock_response(SAMPLE_FULL)):
         out = feed_service.test_feed(feed.supplier.idx, feed.idx, limit=10)
     assert isinstance(out, list)
     assert all(isinstance(x, dict) for x in out)
@@ -194,7 +196,7 @@ def test_create_feed_defaults():
 @pytest.mark.django_db
 def test_trigger_feed_run_updates_last_sync_status():
     feed = FeedFactory(feed_config=_VALID_XML_CONFIG)
-    with patch("django_suppliers.connectors.xml_feed.requests.get", return_value=_mock_response(SAMPLE_FULL)):
+    with patch("django_suppliers.security.url_guard.requests.get", return_value=_mock_response(SAMPLE_FULL)):
         feed_service.trigger_feed_run(feed.supplier.idx, feed.idx)
     feed.refresh_from_db()
     assert feed.last_sync_status in {"success", "partial"}

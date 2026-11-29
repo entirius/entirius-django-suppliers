@@ -12,8 +12,14 @@ class SupplierSettingsUpdateRequest(BaseModel):
         None, description="Allow delta sync downstream writes (QMS/cost)", examples=[True]
     )
     integration_event_retention_days: int | None = Field(
-        None, description="Retention window for IntegrationEvent (days)", examples=[90], ge=0
+        None,
+        description="Retention window for IntegrationEvent (days); 0 keeps everything (pruning off)",
+        examples=[90],
+        ge=0,
     )
     change_log_retention_days: int | None = Field(
-        None, description="Retention window for SupplierProductChangeLog (days)", examples=[90], ge=0
+        None,
+        description="Retention window for SupplierProductChangeLog (days); 0 keeps everything (pruning off)",
+        examples=[90],
+        ge=0,
     )

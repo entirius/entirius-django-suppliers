@@ -16,6 +16,12 @@ Module reads these from Django settings (with fallbacks). Set in service `settin
 | `SUPPLIER_IMAGE_DOWNLOAD_TIMEOUT_S` | `30` | HTTP GET timeout for image downloads |
 | `SUPPLIER_IMAGE_DOWNLOAD_RETRIES` | `2` | Celery retries for `download_supplier_images_task` |
 | `SUPPLIER_IMAGE_DOWNLOAD_USER_AGENT` | `volkanos-supplier/1.0` | User-Agent for image fetches |
+| `SUPPLIER_MAX_FEED_BYTES` | `209715200` (200 MB) | Largest feed body; the download stops as soon as it is exceeded |
+| `SUPPLIER_MAX_IMAGE_BYTES` | `52428800` (50 MB) | Largest image body; the download stops as soon as it is exceeded |
+| `SUPPLIER_BLOCK_PRIVATE_HOSTS` | `True` | Refuse feed and image URLs on any address that is not globally reachable (private, loopback, link-local, shared `100.64.0.0/10`, …). `False` only for test stacks |
+
+Feed and image downloads follow at most 3 redirects and check the host of every one of them (http/https only, same
+private-address rule as the first URL). A body whose `Content-Length` is over the limit is refused before it is read.
 
 ## Runtime Settings (DB singleton)
 
@@ -26,8 +32,8 @@ Module reads these from Django settings (with fallbacks). Set in service `settin
 | `auto_push_enabled` | true | `on_supplier_products_imported` handler skips Celery dispatch |
 | `scraper_dispatch_enabled` | true | `ScraperConnector.dispatch_fetch*` emits `scraper_dispatch_skipped` event, no RabbitMQ call |
 | `delta_sync_enabled` | true | Delta-context QMS / Pricemanager writes silently skipped (`process_delta_sync` only updates SP fields) |
-| `integration_event_retention_days` | 90 | `prune_supplier_events_task` keeps last N days |
-| `change_log_retention_days` | 180 | `prune_supplier_change_logs_task` (etap-04) keeps last N days of `SupplierProductChangeLog` rows |
+| `integration_event_retention_days` | 90 | `prune_supplier_events_task` keeps last N days; 0 = keep everything (pruning off) |
+| `change_log_retention_days` | 180 | `prune_supplier_change_logs_task` (etap-04) keeps last N days of `SupplierProductChangeLog` rows; 0 = keep everything (pruning off) |
 
 Cache: `auto_push_enabled` cached 60s under Redis key `supplier:auto_push_enabled`. Invalidated on save via `transaction.on_commit` (D32) — rollback after failed update will not leave stale cache.
 

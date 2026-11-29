@@ -13,7 +13,7 @@ from unittest.mock import patch
 import pytest
 from django.core.management import CommandError, call_command
 
-from django_suppliers.models import IntegrationEvent, Supplier, SupplierFeed, SupplierProduct
+from django_suppliers.models import IntegrationEvent, Supplier, SupplierFeed, SupplierProduct, SupplierSettings
 
 
 @pytest.fixture
@@ -102,6 +102,16 @@ def test_prune_supplier_events_outputs_count(supplier):
     out = StringIO()
     call_command("prune_supplier_events", stdout=out)
     assert "Deleted" in out.getvalue()
+
+
+@pytest.mark.django_db
+def test_prune_supplier_events_zero_retention_says_pruning_is_off(supplier):
+    settings = SupplierSettings.load()
+    settings.integration_event_retention_days = 0
+    settings.save()
+    out = StringIO()
+    call_command("prune_supplier_events", stdout=out)
+    assert "Pruning is off" in out.getvalue()
 
 
 @pytest.mark.django_db

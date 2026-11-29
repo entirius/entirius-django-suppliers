@@ -46,8 +46,9 @@ def _build_pushed_sp_with_product(pim_channel_factory, pim_feature_set_factory, 
 
 def _mock_response(content: bytes = b"img-bytes", status_code: int = 200):
     response = MagicMock()
-    response.content = content
     response.status_code = status_code
+    response.headers = {}
+    response.iter_content.return_value = [content]
     response.raise_for_status = MagicMock()
     return response
 
@@ -64,7 +65,7 @@ def test_happy_path_three_urls_three_pictures(pim_channel_factory, pim_feature_s
         channel_idx="ch-img-h",
         image_urls=["https://example.com/a.jpg", "https://example.com/b.jpg", "https://example.com/c.jpg"],
     )
-    with patch("django_suppliers.tasks.image_download.requests.get") as gget:
+    with patch("django_suppliers.security.url_guard.requests.get") as gget:
         gget.side_effect = [_mock_response(b"a-bytes"), _mock_response(b"b-bytes"), _mock_response(b"c-bytes")]
         result = download_supplier_images_task(sp.id, "ch-img-h")
     assert result == {"success": 3, "failed": 0}
@@ -88,7 +89,7 @@ def test_404_skips_one_continues_others(pim_channel_factory, pim_feature_set_fac
     bad = _mock_response()
     bad.raise_for_status.side_effect = requests.HTTPError("404")
 
-    with patch("django_suppliers.tasks.image_download.requests.get") as gget:
+    with patch("django_suppliers.security.url_guard.requests.get") as gget:
         gget.side_effect = [_mock_response(b"a-bytes"), bad, _mock_response(b"c-bytes")]
         result = download_supplier_images_task(sp.id, "ch-img-404")
 
@@ -109,7 +110,7 @@ def test_timeout_does_not_crash_continues_others(pim_channel_factory, pim_featur
         channel_idx="ch-img-to",
         image_urls=["https://example.com/a.jpg", "https://example.com/slow.jpg"],
     )
-    with patch("django_suppliers.tasks.image_download.requests.get") as gget:
+    with patch("django_suppliers.security.url_guard.requests.get") as gget:
         gget.side_effect = [_mock_response(b"a-bytes"), requests.Timeout("timeout")]
         result = download_supplier_images_task(sp.id, "ch-img-to")
     assert result["success"] == 1
@@ -131,7 +132,7 @@ def test_dedup_via_pim_picture_service(pim_channel_factory, pim_feature_set_fact
         channel_idx="ch-img-dd",
         image_urls=["https://example.com/dup1.jpg", "https://example.com/dup2.jpg"],
     )
-    with patch("django_suppliers.tasks.image_download.requests.get") as gget:
+    with patch("django_suppliers.security.url_guard.requests.get") as gget:
         gget.side_effect = [_mock_response(b"same-bytes"), _mock_response(b"same-bytes")]
         download_supplier_images_task(sp.id, "ch-img-dd")
     assert Picture.objects.count() == 1
@@ -161,7 +162,7 @@ def test_status_flips_to_pushed_when_all_channels_complete(pim_channel_factory, 
         channel_idx="ch-img-flip",
         image_urls=["https://example.com/a.jpg"],
     )
-    with patch("django_suppliers.tasks.image_download.requests.get") as gget:
+    with patch("django_suppliers.security.url_guard.requests.get") as gget:
         gget.return_value = _mock_response(b"x")
         download_supplier_images_task(sp.id, "ch-img-flip")
     sp.refresh_from_db()
@@ -225,7 +226,7 @@ def test_failure_records_event_and_returns_counts(pim_channel_factory, pim_featu
         channel_idx="ch-img-fail",
         image_urls=["https://example.com/x.jpg"],
     )
-    with patch("django_suppliers.tasks.image_download.requests.get") as gget:
+    with patch("django_suppliers.security.url_guard.requests.get") as gget:
         gget.side_effect = ConnectionError("network down")
         result = download_supplier_images_task(sp.id, "ch-img-fail")
     assert result["failed"] == 1
@@ -240,7 +241,7 @@ def test_max_retries_exhausted_event_per_failed_url(pim_channel_factory, pim_fea
         channel_idx="ch-img-3fail",
         image_urls=["https://example.com/a.jpg", "https://example.com/b.jpg", "https://example.com/c.jpg"],
     )
-    with patch("django_suppliers.tasks.image_download.requests.get") as gget:
+    with patch("django_suppliers.security.url_guard.requests.get") as gget:
         gget.side_effect = ConnectionError("down")
         result = download_supplier_images_task(sp.id, "ch-img-3fail")
     assert result == {"success": 0, "failed": 3}
@@ -286,7 +287,7 @@ def test_multi_channel_status_pending_until_all_complete(pim_channel_factory, pi
     sp.real_product = rp
     sp.save(update_fields=["real_product"])
 
-    with patch("django_suppliers.tasks.image_download.requests.get") as gget:
+    with patch("django_suppliers.security.url_guard.requests.get") as gget:
         gget.return_value = _mock_response(b"x")
         download_supplier_images_task(sp.id, "ch-img-mc-1")
         sp.refresh_from_db()
@@ -367,7 +368,7 @@ def test_idempotent_upload_concurrent_same_url(pim_channel_factory, pim_feature_
         channel_idx="ch-img-cc",
         image_urls=["https://example.com/dup.jpg"],
     )
-    with patch("django_suppliers.tasks.image_download.requests.get") as gget:
+    with patch("django_suppliers.security.url_guard.requests.get") as gget:
         gget.return_value = _mock_response(b"identical-bytes")
         download_supplier_images_task(sp.id, "ch-img-cc")
         # Re-run the SAME task — should hit dedup (1 Picture, 2 ProductPicture links).
@@ -423,9 +424,63 @@ def test_image_body_cap_enforced(pim_channel_factory, pim_feature_set_factory, m
     sp, _channel, _rp = _build_pushed_sp_with_product(
         pim_channel_factory, pim_feature_set_factory, channel_idx="ch-cap", image_urls=["https://example.com/big.jpg"]
     )
-    with patch("django_suppliers.tasks.image_download.requests.get") as gget:
+    with patch("django_suppliers.security.url_guard.requests.get") as gget:
         gget.return_value = _mock_response(b"X" * 200)  # 200 bytes > 100 cap
         download_supplier_images_task(sp.id, "ch-cap")
     events = IntegrationEvent.objects.filter(supplier_product=sp, event_type=EventType.IMAGE_FAILED.value)
     assert events.count() == 1
     assert events.first().details.get("error_class") == "ValueError"
+
+
+def _redirect_response(location: str) -> MagicMock:
+    response = MagicMock()
+    response.status_code = 302
+    response.headers = {"Location": location}
+    return response
+
+
+def test_image_over_cap_while_streaming_stores_no_picture(pim_channel_factory, pim_feature_set_factory, monkeypatch):
+    from django_pim.models.picture import Picture
+
+    monkeypatch.setattr("django_suppliers.tasks.image_download.supplier_settings.SUPPLIER_MAX_IMAGE_BYTES", 100)
+    sp, _channel, _rp = _build_pushed_sp_with_product(
+        pim_channel_factory, pim_feature_set_factory, channel_idx="ch-cap-s", image_urls=["https://example.com/big.jpg"]
+    )
+    big = _mock_response()
+    big.iter_content.return_value = [b"X" * 60, b"X" * 60, b"X" * 60]
+    with patch("django_suppliers.security.url_guard.requests.get", return_value=big):
+        result = download_supplier_images_task(sp.id, "ch-cap-s")
+    assert result == {"success": 0, "failed": 1}
+    assert Picture.objects.count() == 0
+
+
+def test_image_redirect_to_private_host_stores_no_picture(pim_channel_factory, pim_feature_set_factory, url_guard_on):
+    from django_pim.models.picture import Picture
+
+    sp, _channel, _rp = _build_pushed_sp_with_product(
+        pim_channel_factory, pim_feature_set_factory, channel_idx="ch-redir-p", image_urls=["https://example.com/a.jpg"]
+    )
+    with patch("django_suppliers.security.url_guard.requests.get") as gget:
+        gget.side_effect = [_redirect_response("http://169.254.169.254/latest/meta-data/")]
+        result = download_supplier_images_task(sp.id, "ch-redir-p")
+    assert result == {"success": 0, "failed": 1}
+    assert gget.call_count == 1
+    assert Picture.objects.count() == 0
+    event = IntegrationEvent.objects.get(supplier_product=sp, event_type=EventType.IMAGE_FAILED.value)
+    assert event.details.get("error_class") == "ValueError"
+
+
+def test_image_public_redirect_is_stored(pim_channel_factory, pim_feature_set_factory, url_guard_on):
+    from django_pim.models.product_picture import ProductPicture
+
+    sp, channel, rp = _build_pushed_sp_with_product(
+        pim_channel_factory,
+        pim_feature_set_factory,
+        channel_idx="ch-redir-ok",
+        image_urls=["https://example.com/a.jpg"],
+    )
+    with patch("django_suppliers.security.url_guard.requests.get") as gget:
+        gget.side_effect = [_redirect_response("https://cdn.example.net/a.jpg"), _mock_response(b"a-bytes")]
+        result = download_supplier_images_task(sp.id, "ch-redir-ok")
+    assert result == {"success": 1, "failed": 0}
+    assert ProductPicture.objects.filter(product__shop=channel, product__real_product=rp).count() == 1

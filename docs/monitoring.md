@@ -138,4 +138,4 @@ Suggested thresholds — tune per environment.
 
 ## Retention
 
-`prune_supplier_events_task` runs daily 03:00 (configurable in service Celery beat). Deletes events older than `SupplierSettings.integration_event_retention_days` (default 90). Set higher for compliance-heavy environments.
+`prune_supplier_events_task` runs daily 03:00 (configurable in service Celery beat). Deletes events older than `SupplierSettings.integration_event_retention_days` (default 90); a retention of 0 keeps everything (pruning off). Set higher for compliance-heavy environments.

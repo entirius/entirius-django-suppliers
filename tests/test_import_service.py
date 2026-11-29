@@ -45,13 +45,15 @@ _FEED_CONFIG = {
 
 def _mock_response(content: bytes) -> MagicMock:
     resp = MagicMock()
-    resp.content = content
+    resp.status_code = 200
+    resp.headers = {}
+    resp.iter_content.return_value = [content]
     resp.raise_for_status = MagicMock()
     return resp
 
 
 def _patched_get(content):
-    return patch("django_suppliers.connectors.xml_feed.requests.get", return_value=_mock_response(content))
+    return patch("django_suppliers.security.url_guard.requests.get", return_value=_mock_response(content))
 
 
 # ============== FULL SYNC ==============
@@ -588,7 +590,7 @@ def test_process_feed_results_unknown_run_id_raises():
 @pytest.mark.django_db
 def test_execute_feed_connector_exception_marks_failed():
     feed = FeedFactory(feed_config=_FEED_CONFIG)
-    with patch("django_suppliers.connectors.xml_feed.requests.get", side_effect=RuntimeError("boom")):
+    with patch("django_suppliers.security.url_guard.requests.get", side_effect=RuntimeError("boom")):
         log = import_service.execute_feed(feed)
     assert log.status == LogStatus.FAILED.value
     assert log.error_summary
@@ -698,7 +700,7 @@ def test_signal_not_emitted_after_failure():
 
     supplier_products_imported_signal.connect(_handler)
     try:
-        with patch("django_suppliers.connectors.xml_feed.requests.get", side_effect=RuntimeError("boom")):
+        with patch("django_suppliers.security.url_guard.requests.get", side_effect=RuntimeError("boom")):
             import_service.execute_feed(feed)
     finally:
         supplier_products_imported_signal.disconnect(_handler)
